@@ -94,12 +94,9 @@ public actor DaemonClient {
         return connection
     }
 
-    private func proxy() -> NMDaemonProtocol? {
+    private func proxy(onError: @escaping @Sendable (Error) -> Void = { _ in }) -> NMDaemonProtocol? {
         if connection == nil { connection = makeConnection() }
-        return connection?.remoteObjectProxyWithErrorHandler { _ in
-            // Errors surface through the invalidation handler; swallowing here
-            // keeps every call site from having to duplicate that path.
-        } as? NMDaemonProtocol
+        return connection?.remoteObjectProxyWithErrorHandler(onError) as? NMDaemonProtocol
     }
 
     private func handleDrop(invalidated: Bool) async {
@@ -220,10 +217,18 @@ public actor DaemonClient {
         _ type: T.Type,
         _ send: (NMDaemonProtocol, @escaping (Data) -> Void) -> Void
     ) async throws -> T {
-        guard let proxy = proxy() else { throw DaemonError.internalFailure }
-        let data: Data = await withCheckedContinuation { continuation in
-            send(proxy) { continuation.resume(returning: $0) }
+        // A one-element stream lets task cancellation end the wait even when
+        // the daemon never replies. XPC errors can end it immediately.
+        let (replies, continuation) = AsyncThrowingStream<Data, Error>.makeStream()
+        guard let proxy = proxy(onError: { continuation.finish(throwing: $0) }) else {
+            throw DaemonError.internalFailure
         }
+        send(proxy) { data in
+            continuation.yield(data)
+            continuation.finish()
+        }
+        var iterator = replies.makeAsyncIterator()
+        guard let data = try await iterator.next() else { throw CancellationError() }
         guard let reply = WireCoder.decode(DaemonReply<T>.self, from: data) else {
             throw DaemonError.internalFailure
         }

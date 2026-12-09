@@ -21,7 +21,8 @@ struct NetworkMonitorApp: App {
         WindowGroup {
             RootView()
                 .environment(model)
-                .frame(minWidth: 900, minHeight: 560)
+                .frame(minWidth: 900, maxWidth: .infinity,
+                       minHeight: 560, maxHeight: .infinity, alignment: .topLeading)
                 .task { await model.start() }
         }
         .defaultSize(width: 1100, height: 700)

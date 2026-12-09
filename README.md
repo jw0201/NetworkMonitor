@@ -4,6 +4,18 @@ A macOS network monitoring app: Zeek-style per-protocol logging, a storage
 layer with configurable retention, a live SwiftUI dashboard, and raw record /
 packet browsing.
 
+## App preview
+
+![NetworkMonitor Overview showing demo throughput, active connections, and traffic by process](docs/screenshots/overview.jpg)
+
+The app shows synthetic demo traffic when the monitoring service is unavailable.
+Build and open it with these commands.
+
+```bash
+Tools/bundle.sh
+open build/NetworkMonitor.app
+```
+
 ## Why PKTAP
 
 macOS exposes a `pktap` pseudo-interface that prefixes every captured packet
