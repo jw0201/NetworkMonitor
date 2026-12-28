@@ -99,7 +99,7 @@ rewrites four header bytes. The packet records are identical either way.
 
 ```bash
 swift build
-swift run nmtest              # 30 tests, no root needed
+swift run nmtest              # 244 tests (55 suites), no root needed
 sudo Tools/verify-pktap.sh    # diffs our decoder against Apple's tcpdump
 ```
 
