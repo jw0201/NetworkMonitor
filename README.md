@@ -97,28 +97,58 @@ rewrites four header bytes. The packet records are identical either way.
 
 ## Verify the capture layer
 
-```bash
-swift build
-swift run nmtest              # 244 tests (55 suites), no root needed
-sudo Tools/verify-pktap.sh    # diffs our decoder against Apple's tcpdump
-```
+### Run the test suite
 
-No root? The decode path is fully exercisable without it:
+From the repository root, run all 55 test suites without administrator
+privileges.
 
 ```bash
-.build/debug/nmcapd --make-fixture /tmp/f.pcap 60   # synthetic pktap capture
-.build/debug/nmcapd --replay /tmp/f.pcap            # our decoder
-tcpdump -r /tmp/f.pcap -k -n                        # Apple's decoder, same file
+swift run nmtest
 ```
 
-That cross-check already confirmed the header layout field for field, and
-settled the direction flags: Apple's tcpdump reads `flags & 0x3 == 0x2` as
-`out` and `0x1` as `in`, matching the reconstruction in `CPktap.h`.
+The current suite reports `244 tests, 701 checks, all passed` on success.
 
-`verify-pktap.sh` remains the gate for the one thing a fixture cannot prove --
-that the KERNEL emits what we think it does. It needs root once.
+### Compare both decoders on the same fixture
 
-Note on `tcpdump -k`: the argument is optional, so `-k NPID` makes getopt treat
-`NPID` as the filter expression. Valid metadata characters are `INPSDCFU` only;
-anything else is parsed as a separate option (a stray `D` becomes `-D` and lists
-interfaces). Plain `-k` prints everything and is what you want.
+These commands build the daemon and feed the same synthetic PKTAP capture to
+NetworkMonitor and the Apple `tcpdump` that ships with macOS. Both readers run
+without administrator privileges.
+
+```bash
+swift build --product nmcapd
+fixture_dir=$(mktemp -d -t nm-pktap-fixture)
+.build/debug/nmcapd --make-fixture "$fixture_dir/fixture.pcap" 60
+.build/debug/nmcapd --replay "$fixture_dir/fixture.pcap" 78
+/usr/sbin/tcpdump -r "$fixture_dir/fixture.pcap" -k -n
+```
+
+NetworkMonitor should report 78 decoded packets and zero decode failures.
+Compare the source and destination IP addresses, interface, direction (`in` or
+`out`), PID and process name for each packet. Both decoders read the low two
+direction bits as `in` for `0x1` and `out` for `0x2`. For delegated traffic,
+compare NetworkMonitor's `epid` and `ecomm` with tcpdump's `eproc`. Apple tcpdump
+omits PKTAP metadata on the fixture's 10 legacy 108-byte headers, so compare the
+IP addresses on those rows. Use plain `-k` to print all available metadata.
+
+### Verify live kernel output
+
+Run the live capture check with administrator privileges.
+
+```bash
+sudo Tools/verify-pktap.sh 20
+```
+
+The script runs Apple tcpdump and NetworkMonitor in sequence on `pktap,all` and
+saves both outputs in `verify-pktap.log`. Review sections 1 and 2 for interfaces,
+directions and process attribution across the two samples.
+
+For a packet-by-packet comparison of real traffic, capture once and open the
+saved file with both decoders. Only the capture command requires administrator
+privileges.
+
+```bash
+live_dir=$(mktemp -d -t nm-pktap-live)
+sudo /usr/sbin/tcpdump -i pktap,all -c 20 -w "$live_dir/live.pcapng"
+.build/debug/nmcapd --replay "$live_dir/live.pcapng" 20
+/usr/sbin/tcpdump -r "$live_dir/live.pcapng" -k -n
+```
