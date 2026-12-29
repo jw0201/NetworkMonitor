@@ -140,15 +140,23 @@ sudo Tools/verify-pktap.sh 20
 
 The script runs Apple tcpdump and NetworkMonitor in sequence on `pktap,all` and
 saves both outputs in `verify-pktap.log`. Review sections 1 and 2 for interfaces,
-directions and process attribution across the two samples.
+directions and process attribution across the two samples. Generate traffic in
+another terminal if the machine is idle.
 
-For a packet-by-packet comparison of real traffic, capture once and open the
-saved file with both decoders. Only the capture command requires administrator
-privileges.
+For a packet-by-packet comparison of real traffic, save the original PKTAP
+records once in a classic pcap with link type 149 and open it with both decoders.
 
 ```bash
+swift build --product nmcapd
 live_dir=$(mktemp -d -t nm-pktap-live)
-sudo /usr/sbin/tcpdump -i pktap,all -c 20 -w "$live_dir/live.pcapng"
-.build/debug/nmcapd --replay "$live_dir/live.pcapng" 20
-/usr/sbin/tcpdump -r "$live_dir/live.pcapng" -k -n
+sudo .build/debug/nmcapd --capture-pcap "$live_dir/live.pcap" 200 20
+sudo chown "$(id -u):$(id -g)" "$live_dir/live.pcap"
+.build/debug/nmcapd --replay "$live_dir/live.pcap" 200
+/usr/sbin/tcpdump -r "$live_dir/live.pcap" -# -k -n
 ```
+
+The capture stops after 200 records or 20 seconds, whichever comes first. It
+creates a private file owned by root. The `chown` command lets your account read
+it afterward. Apple's tcpdump `-w` on a live PKTAP interface puts the metadata in
+pcapng blocks. NetworkMonitor's `--replay` reads the original PKTAP headers from
+the classic pcap written by `--capture-pcap`.

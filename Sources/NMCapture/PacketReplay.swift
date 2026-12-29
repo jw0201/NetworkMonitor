@@ -30,7 +30,7 @@ public enum ReplayError: Error, CustomStringConvertible {
             return """
                 capture file has link type \(dlt); expected \(DLT_PKTAP) (live DLT_PKTAP) \
                 or 258 (LINKTYPE_PKTAP in a savefile).
-                Capture with: sudo tcpdump -i pktap,all -w file.pcap
+                Capture with: sudo nmcapd --capture-pcap file.pcap
                 """
         }
     }

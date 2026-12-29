@@ -23,7 +23,10 @@ func usage() -> Never {
                                    much simulated traffic to generate (default 60).
       nmcapd --replay <file> [n]   Decode a saved pktap capture. NO ROOT NEEDED.
                                    Produce the file once with:
-                                     sudo tcpdump -i pktap,all -c 200 -w /tmp/pktap.pcap
+                                     sudo nmcapd --capture-pcap /tmp/pktap.pcap
+      nmcapd --capture-pcap <file> [count] [secs]
+                                   Save raw PKTAP records in a new classic pcap.
+                                   Requires root. Defaults to 200 records or 20 seconds.
       nmcapd --make-fixture <f> [n] Write a synthetic pktap capture, for testing
                                    --replay without any privileges.
       nmcapd --flows [secs]        Capture live and print a conn.log-style table
@@ -61,6 +64,16 @@ case "--replay":
     }
     let rows = args.dropFirst(3).first.flatMap(Int.init) ?? 20
     exit(runReplay(path: file, printRows: rows))
+
+case "--capture-pcap":
+    let count = Int32(args.count > 3 ? args[3] : "200")
+    let seconds = Int32(args.count > 4 ? args[4] : "20")
+    guard (3...5).contains(args.count), !args[2].isEmpty,
+          let count, count > 0, let seconds, seconds > 0 else {
+        print("Usage: nmcapd --capture-pcap <new-file> [record-count] [seconds]")
+        exit(2)
+    }
+    exit(runCapturePCAP(path: args[2], packetLimit: Int(count), waitSeconds: Int(seconds)))
 
 case "--make-fixture":
     guard let out = args.dropFirst(2).first else {

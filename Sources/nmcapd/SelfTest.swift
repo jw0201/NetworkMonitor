@@ -313,6 +313,21 @@ func runReplay(path: String, printRows: Int) -> Int32 {
     return result.decoded > 0 ? 0 : 1
 }
 
+func runCapturePCAP(path: String, packetLimit: Int, waitSeconds: Int) -> Int32 {
+    do {
+        let count = try CaptureSession.saveRawCapture(to: path, packetLimit: packetLimit, waitSeconds: waitSeconds)
+        guard count > 0 else {
+            print("No PKTAP records captured in \(waitSeconds) seconds.")
+            return 1
+        }
+        print("Saved \(count) PKTAP records to \(path) (classic pcap, link type 149).")
+        return 0
+    } catch {
+        print("Capture failed: \(error)")
+        return 1
+    }
+}
+
 func runSelfTest(packetCount: Int32, waitSeconds: Double = 15) -> Int32 {
     print("""
     NetworkMonitor capture self-test
@@ -346,7 +361,7 @@ func runSelfTest(packetCount: Int32, waitSeconds: Double = 15) -> Int32 {
 
             Or capture once and replay without root afterwards:
 
-                sudo tcpdump -i pktap,all -c 200 -w /tmp/pktap.pcap
+                sudo .build/debug/nmcapd --capture-pcap /tmp/pktap.pcap
                 sudo chown $USER /tmp/pktap.pcap
                 .build/debug/nmcapd --replay /tmp/pktap.pcap
             """)

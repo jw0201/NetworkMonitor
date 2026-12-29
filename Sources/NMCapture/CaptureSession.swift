@@ -55,6 +55,7 @@ public enum CaptureError: Error, CustomStringConvertible {
     case createFailed(String)
     case activateFailed(code: Int32, message: String)
     case unexpectedLinkType(got: Int32, available: [Int32])
+    case readFailed(String)
     case notRoot
 
     public var description: String {
@@ -69,6 +70,7 @@ public enum CaptureError: Error, CustomStringConvertible {
                 Link types this device offers: \(list.isEmpty ? "(none reported)" : list)
                 Without PKTAP framing there is no per-packet process attribution.
                 """
+        case .readFailed(let message): return "capture read failed: \(message)"
         case .notRoot:
             return "packet capture requires root: /dev/bpf* is mode 0600 root:wheel"
         }
@@ -248,6 +250,56 @@ public final class CaptureSession {
     public func close() {
         if let h = handle { pcap_close(h) }
         handle = nil
+    }
+
+    /// Saves the records supplied by libpcap before running the PKTAP decoder.
+    public static func saveRawCapture(to path: String, packetLimit: Int, waitSeconds: Int) throws -> Int {
+        var config = CaptureConfig()
+        config.bufferSize = 512 * 1024
+        let session = CaptureSession(config: config)
+        try session.open()
+        defer { session.close() }
+
+        guard let handle = session.handle else { throw CaptureError.readFailed("capture is not open") }
+        var errbuf = [CChar](repeating: 0, count: Int(PCAP_ERRBUF_SIZE))
+        guard pcap_setnonblock(handle, 1, &errbuf) == 0 else {
+            let message = String(decoding: errbuf.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)
+            throw CaptureError.readFailed(message)
+        }
+
+        return try writeRawCapture(from: handle, to: path, packetLimit: packetLimit, waitSeconds: waitSeconds)
+    }
+
+    static func writeRawCapture(from handle: OpaquePointer, to path: String,
+                                packetLimit: Int, waitSeconds: Int) throws -> Int {
+        let deadline = ContinuousClock.now + .seconds(waitSeconds)
+        var writer: PcapFileWriter?
+        var count = 0
+
+        while count < packetLimit && ContinuousClock.now < deadline {
+            var header: UnsafeMutablePointer<pcap_pkthdr>?
+            var bytes: UnsafePointer<UInt8>?
+            let status = pcap_next_ex(handle, &header, &bytes)
+            if status == 0 {
+                usleep(10_000)
+                continue
+            }
+            if status == PCAP_ERROR_BREAK { break }
+            guard status == 1, let packet = header?.pointee, let bytes else {
+                throw CaptureError.readFailed(String(cString: pcap_geterr(handle)))
+            }
+
+            let output = try writer ?? PcapFileWriter(path: path, snaplen: UInt32(pcap_snapshot(handle)),
+                                                      overwrite: false)
+            writer = output
+            let timestamp = Double(packet.ts.tv_sec) + Double(packet.ts.tv_usec) / 1_000_000
+            let record = UnsafeRawBufferPointer(start: bytes, count: Int(packet.caplen))
+            try output.write(timestamp: timestamp, originalLength: Int(packet.len), bytes: record)
+            count += 1
+        }
+
+        try writer?.close()
+        return count
     }
 
     /// The DLT values a handle offers. libpcap allocates the list, so it must

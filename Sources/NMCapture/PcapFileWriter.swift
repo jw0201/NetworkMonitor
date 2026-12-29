@@ -95,14 +95,16 @@ public final class PcapFileWriter {
     /// with every Mac. Pass `.wiresharkFile` when exporting for Wireshark.
     public init(path: String,
                 rawLinkType: UInt32 = PcapLinkType.appleLive.rawValue,
-                snaplen: UInt32 = 2048) throws {
+                snaplen: UInt32 = 2048,
+                overwrite: Bool = true) throws {
         self.path = path
         self.linkType = rawLinkType
         self.snaplen = snaplen
 
         // 0600: capture files contain every user's traffic metadata and, with
         // payload capture on, plaintext bytes.
-        fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0o600)
+        let disposition = overwrite ? O_TRUNC : O_EXCL
+        fd = open(path, O_WRONLY | O_CREAT | disposition, 0o600)
         guard fd >= 0 else { throw PcapWriteError.cannotCreate(path, errno: errno) }
 
         buffer.reserveCapacity(Self.flushThreshold + 4096)
